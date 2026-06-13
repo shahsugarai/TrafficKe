@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nairobi Flow — Live road traffic monitor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#0C1618;--bg-2:#0A1214;--panel:#122024;--panel-2:#16282C;
+    --line:#1E3338;--line-soft:#19292D;--text:#E6F0EE;--muted:#6E8B8C;--muted-2:#4E6668;
+    --accent:#37C8C3;--accent-dim:#1c4a4a;
+    --clear:#22C55E;--moderate:#F4B740;--heavy:#F97316;--severe:#EF4444;
+    --radius:14px;--shadow:0 10px 40px -12px rgba(0,0,0,.7);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+  .app{display:flex;flex-direction:column;height:100dvh}
+
+  header{display:flex;align-items:center;gap:18px;padding:12px 18px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,var(--panel) 0%,var(--bg) 100%);z-index:600;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:12px;margin-right:auto}
+  .mark{position:relative;width:30px;height:30px;flex:none}
+  .mark .dot{position:absolute;inset:0;margin:auto;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  .mark .ring{position:absolute;inset:0;border:2px solid var(--accent);border-radius:50%;opacity:0;animation:ping 2.6s cubic-bezier(.2,.7,.3,1) infinite}
+  .mark .ring:nth-child(2){animation-delay:1.3s}
+  @keyframes ping{0%{transform:scale(.3);opacity:.9}80%,100%{transform:scale(1);opacity:0}}
+  .title h1{font-family:"Space Grotesk";font-size:18px;font-weight:700;margin:0;letter-spacing:-.01em;line-height:1}
+  .title p{margin:2px 0 0;font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+  .clock{font-family:"JetBrains Mono";font-weight:700;font-size:15px;letter-spacing:.02em;text-align:right;line-height:1.2}
+  .clock span{display:block;font-family:"Inter";font-weight:500;font-size:10px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+  .source{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);
+    background:var(--panel-2);font-size:12px;font-weight:600;cursor:pointer;color:var(--text);transition:.2s;font-family:inherit}
+  .source:hover{border-color:var(--accent-dim)}
+  .source .pip{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .source.live .pip{background:var(--accent);animation:pulse 1.8s infinite}
+  .source.live{color:var(--accent);border-color:var(--accent-dim)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(55,200,195,.5)}70%{box-shadow:0 0 0 7px rgba(55,200,195,0)}100%{box-shadow:0 0 0 0 rgba(55,200,195,0)}}
+
+  .stage{flex:1;display:grid;grid-template-columns:1fr 392px;min-height:0}
+  .mapwrap{position:relative}
+  #map{height:100%;width:100%;background:var(--bg-2)}
+  .leaflet-container{background:var(--bg-2);font-family:"Inter"}
+
+  .mapbtn{position:absolute;top:12px;right:12px;z-index:500;display:flex;gap:6px}
+  .mapbtn button{background:var(--panel-2);border:1px solid var(--line);color:var(--text);font-family:inherit;
+    font-size:11px;font-weight:600;padding:7px 11px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .mapbtn button .led{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+  .mapbtn button.on .led{background:var(--accent)}
+  .mapbtn button:hover{border-color:var(--accent-dim)}
+
+  .panel{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
+  .tabs{display:flex;padding:10px 14px 0;gap:4px;border-bottom:1px solid var(--line)}
+  .tab{flex:1;background:none;border:none;color:var(--muted);font-family:"Space Grotesk";font-weight:600;font-size:13px;
+    padding:11px 0;cursor:pointer;border-bottom:2px solid transparent;letter-spacing:.01em}
+  .tab.active{color:var(--text);border-bottom-color:var(--accent)}
+  .view{display:none;flex-direction:column;min-height:0;flex:1}
+  .view.active{display:flex}
+
+  .summary{padding:16px 18px;border-bottom:1px solid var(--line)}
+  .index-row{display:flex;align-items:flex-end;gap:14px;margin-bottom:14px}
+  .index-big{font-family:"JetBrains Mono";font-weight:700;font-size:42px;line-height:.9;letter-spacing:-.02em}
+  .index-meta{padding-bottom:3px}
+  .index-meta .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+  .index-meta .state{font-family:"Space Grotesk";font-weight:600;font-size:15px;margin-top:2px}
+  .bar{height:7px;border-radius:99px;background:var(--line);overflow:hidden;position:relative}
+  .bar i{position:absolute;inset:0 100% 0 0;border-radius:99px;transition:right .8s ease,background .8s}
+  .stats{display:flex;gap:8px;margin-top:14px}
+  .stat{flex:1;background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px}
+  .stat b{font-family:"JetBrains Mono";font-size:18px;font-weight:700;display:block}
+  .stat small{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+
+  .list-head{display:flex;align-items:center;justify-content:space-between;padding:13px 18px 8px}
+  .list-head h2{font-family:"Space Grotesk";font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:0}
+  .list-head .sortnote{font-size:10px;color:var(--muted-2)}
+  .roads{overflow-y:auto;flex:1;padding:0 12px 14px}
+  .road{display:grid;grid-template-columns:4px 1fr auto;gap:12px;align-items:center;padding:11px 12px;border-radius:11px;
+    cursor:pointer;border:1px solid transparent;transition:.15s}
+  .road:hover{background:var(--panel)}
+  .road.active{background:var(--panel-2);border-color:var(--accent-dim)}
+  .road .tag{width:4px;align-self:stretch;border-radius:99px}
+  .road .nm{font-weight:600;font-size:14px;line-height:1.2}
+  .road .sub{font-size:11px;color:var(--muted);margin-top:3px;display:flex;gap:8px;align-items:center}
+  .road .sub .code{font-family:"JetBrains Mono";font-size:10px;border:1px solid var(--line);border-radius:5px;padding:1px 4px}
+  .road .rt{text-align:right}
+  .road .spd{font-family:"JetBrains Mono";font-weight:700;font-size:16px}
+  .road .spd em{font-style:normal;font-size:10px;color:var(--muted);font-family:"Inter"}
+  .road .chip{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-top:3px;display:inline-block}
+
+  .legend{display:flex;gap:14px;padding:11px 18px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .legend i{width:14px;height:4px;border-radius:99px;display:inline-block}
+
+  /* route planner */
+  .route-form{padding:16px 18px;border-bottom:1px solid var(--line)}
+  .field{margin-bottom:11px}
+  .field label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:block;margin-bottom:5px}
+  .field .row{display:flex;gap:7px}
+  .field .ab{width:24px;height:38px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:8px;
+    font-family:"Space Grotesk";font-weight:700;font-size:13px;border:1px solid var(--line)}
+  .field .ab.a{color:var(--accent);border-color:var(--accent-dim)}
+  .field .ab.b{color:var(--moderate);border-color:#5a4a1e}
+  select,.pickbtn{flex:1;background:var(--bg-2);border:1px solid var(--line);border-radius:8px;color:var(--text);
+    font-family:inherit;font-size:13px;padding:9px 10px;cursor:pointer}
+  select:focus,.pickbtn:focus{outline:none;border-color:var(--accent)}
+  .pickbtn{flex:none;width:42px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+  .pickbtn.arm{border-color:var(--accent);color:var(--accent)}
+  .swap{background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:4px;margin:2px auto 8px;display:block;font-family:inherit}
+  .swap:hover{color:var(--text)}
+  .findbtn{width:100%;font-family:"Space Grotesk";font-weight:600;font-size:14px;padding:12px;border-radius:10px;
+    background:var(--accent);color:#06201f;border:1px solid var(--accent);cursor:pointer;margin-top:3px}
+  .findbtn:hover{filter:brightness(1.08)}
+  .findbtn:disabled{opacity:.5;cursor:default}
+  .route-hint{font-size:11.5px;color:var(--muted-2);margin-top:10px;line-height:1.5}
+  .routes{overflow-y:auto;flex:1;padding:12px}
+  .rcard{border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;cursor:pointer;transition:.15s;background:var(--panel)}
+  .rcard:hover{border-color:var(--accent-dim)}
+  .rcard.active{border-color:var(--accent);background:var(--panel-2)}
+  .rcard .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .rcard .badge{font-family:"Space Grotesk";font-weight:600;font-size:12px;display:flex;align-items:center;gap:7px}
+  .rcard .badge .sw{width:14px;height:4px;border-radius:99px;display:inline-block}
+  .rcard .eta{font-family:"JetBrains Mono";font-weight:700;font-size:22px}
+  .rcard .eta em{font-style:normal;font-size:11px;color:var(--muted);font-family:"Inter"}
+  .rcard .meta{display:flex;gap:16px;font-size:12px;color:var(--muted)}
+  .rcard .meta b{font-family:"JetBrains Mono";color:var(--text)}
+  .rcard .delay.up{color:var(--heavy)}
+  .opts{display:flex;gap:9px;margin-bottom:11px}
+  .opt{flex:1}
+  .opt label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:block;margin-bottom:5px}
+  .jamrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .jamchip{font-size:10.5px;font-weight:600;border:1px solid;border-radius:99px;padding:3px 9px;letter-spacing:.02em}
+  .stepstoggle{margin-top:11px;background:none;border:1px solid var(--line);color:var(--accent);font-family:inherit;
+    font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:8px;cursor:pointer}
+  .stepstoggle:hover{border-color:var(--accent-dim)}
+  .steps{list-style:none;margin:11px 0 2px;padding:0;border-top:1px solid var(--line)}
+  .steps li{display:flex;gap:10px;font-size:12.5px;line-height:1.45;padding:8px 0;border-bottom:1px solid var(--line-soft);color:var(--text)}
+  .steps li .km{font-family:"JetBrains Mono";font-size:10.5px;color:var(--muted);flex:none;width:34px;text-align:right;padding-top:1px}
+  .empty{padding:40px 24px;text-align:center;color:var(--muted-2);font-size:13px;line-height:1.6}
+
+  .banner{position:absolute;left:14px;bottom:14px;max-width:330px;z-index:500;background:var(--panel-2);
+    border:1px solid var(--line);border-radius:12px;padding:13px 14px;box-shadow:var(--shadow);font-size:12.5px;line-height:1.5;color:var(--muted)}
+  .banner b{color:var(--text);font-weight:600}
+  .banner button{margin-top:9px;background:none;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:11px;padding:5px 11px;border-radius:7px;cursor:pointer}
+  .banner button:hover{border-color:var(--accent-dim)}
+
+  .overlay{position:fixed;inset:0;background:rgba(5,9,10,.72);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;z-index:1000;padding:20px}
+  .overlay.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:440px;width:100%;padding:24px;box-shadow:var(--shadow)}
+  .modal h3{font-family:"Space Grotesk";margin:0 0 4px;font-size:19px}
+  .modal p{color:var(--muted);font-size:13px;line-height:1.55;margin:0 0 16px}
+  .modal a{color:var(--accent);text-decoration:none}
+  .modal a:hover{text-decoration:underline}
+  .modal label{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);display:block;margin-bottom:6px}
+  .modal input{width:100%;background:var(--bg-2);border:1px solid var(--line);border-radius:9px;color:var(--text);font-family:"JetBrains Mono";font-size:13px;padding:11px 12px}
+  .modal input:focus{outline:none;border-color:var(--accent)}
+  .modal .err{color:var(--severe);font-size:12px;margin-top:9px;min-height:16px}
+  .modal .actions{display:flex;gap:9px;margin-top:18px}
+  .btn{flex:1;font-family:"Space Grotesk";font-weight:600;font-size:13px;padding:11px;border-radius:9px;cursor:pointer;border:1px solid var(--line);background:var(--panel-2);color:var(--text)}
+  .btn.primary{background:var(--accent);color:#06201f;border-color:var(--accent)}
+  .btn:hover{filter:brightness(1.08)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .modal .note{font-size:11px;color:var(--muted-2);margin-top:14px;line-height:1.5}
+
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,.road:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .leaflet-popup-content-wrapper{background:var(--panel-2);color:var(--text);border-radius:11px;border:1px solid var(--line)}
+  .leaflet-popup-tip{background:var(--panel-2);border:1px solid var(--line)}
+  .leaflet-popup-content{margin:12px 14px;font-family:"Inter"}
+  .pop h4{font-family:"Space Grotesk";margin:0 0 6px;font-size:14px}
+  .pop .pr{display:flex;justify-content:space-between;gap:18px;font-size:12px;padding:2px 0;color:var(--muted)}
+  .pop .pr b{font-family:"JetBrains Mono";color:var(--text)}
+  .leaflet-control-zoom a{background:var(--panel-2)!important;color:var(--text)!important;border-color:var(--line)!important}
+  .leaflet-bar{border-color:var(--line)!important}
+  .abmark{font-family:"Space Grotesk";font-weight:700;font-size:13px;color:#06201f;display:flex;align-items:center;justify-content:center;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+  .poi{color:var(--accent);font-size:16px;line-height:20px;text-align:center;text-shadow:0 0 6px rgba(0,0,0,.8),0 0 3px var(--accent)}
+
+  @media (max-width:900px){
+    body{overflow:auto}.app{height:auto;min-height:100dvh}
+    .stage{display:flex;flex-direction:column}
+    #map{height:54vh;min-height:340px}
+    .panel{border-left:none;border-top:1px solid var(--line)}
+    .roads,.routes{max-height:none;overflow:visible}
+    .banner{max-width:none;left:10px;right:10px}.clock{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){.mark .ring{animation:none}.source.live .pip{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><span class="ring"></span><span class="ring"></span><span class="dot"></span></div>
+      <div class="title"><h1>Nairobi&nbsp;Flow</h1><p>Live road traffic monitor</p></div>
+    </div>
+    <div class="clock" id="clock">--:--:--<span>EAT · Nairobi</span></div>
+    <button class="source" id="sourceBtn" title="Connect a live data source"><span class="pip"></span><span id="sourceLabel">Demo data</span></button>
+  </header>
+
+  <div class="stage">
+    <div class="mapwrap">
+      <div id="map"></div>
+      <div class="mapbtn">
+        <button id="dirBtn" class="on" title="Show flow direction"><span class="led"></span>Direction</button>
+        <button id="overlayBtn" title="Toggle TomTom traffic overlay (live only)"><span class="led"></span>Traffic layer</button>
+      </div>
+      <div class="banner" id="banner">
+        <b>You're viewing simulated traffic.</b> Roads are modeled on Nairobi's real rush-hour patterns and update every few seconds. Connect a free TomTom key for real speeds and route planning.
+        <br><button id="bannerConnect">Connect live data</button>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="tabs">
+        <button class="tab active" data-view="monitor">Monitor</button>
+        <button class="tab" data-view="route">Plan route</button>
+      </div>
+
+      <!-- MONITOR -->
+      <div class="view active" id="view-monitor">
+        <div class="summary">
+          <div class="index-row">
+            <div class="index-big" id="indexVal">–</div>
+            <div class="index-meta"><div class="lbl">Congestion index</div><div class="state" id="indexState">Loading…</div></div>
+          </div>
+          <div class="bar"><i id="indexBar"></i></div>
+          <div class="stats">
+            <div class="stat"><b id="statHeavy" style="color:var(--heavy)">–</b><small>Heavy / severe</small></div>
+            <div class="stat"><b id="statAvg">–</b><small>Avg speed km/h</small></div>
+            <div class="stat"><b id="statDelay">–</b><small>Worst delay min</small></div>
+          </div>
+        </div>
+        <div class="list-head"><h2>Corridors</h2><span class="sortnote">sorted by congestion</span></div>
+        <div class="roads" id="roads" role="list"></div>
+        <div class="legend">
+          <span><i style="background:var(--clear)"></i>Clear</span>
+          <span><i style="background:var(--moderate)"></i>Moderate</span>
+          <span><i style="background:var(--heavy)"></i>Heavy</span>
+          <span><i style="background:var(--severe)"></i>Severe</span>
+        </div>
+      </div>
+
+      <!-- ROUTE -->
+      <div class="view" id="view-route">
+        <div class="route-form">
+          <div class="field">
+            <label>Start</label>
+            <div class="row">
+              <span class="ab a">A</span>
+              <select id="selA"></select>
+              <button class="pickbtn" id="pickA" title="Pick start on map">📍</button>
+            </div>
+          </div>
+          <button class="swap" id="swapBtn">⇅ swap</button>
+          <div class="field">
+            <label>Destination</label>
+            <div class="row">
+              <span class="ab b">B</span>
+              <select id="selB"></select>
+              <button class="pickbtn" id="pickB" title="Pick destination on map">📍</button>
+            </div>
+          </div>
+          <div class="opts">
+            <div class="opt"><label>Options</label>
+              <select id="selCount"><option value="2">Up to 3 routes</option><option value="3">Up to 4 routes</option><option value="5" selected>Up to 6 routes</option></select>
+            </div>
+            <div class="opt"><label>Optimise for</label>
+              <select id="selType"><option value="fastest" selected>Fastest</option><option value="shortest">Shortest</option><option value="eco">Eco</option></select>
+            </div>
+          </div>
+          <button class="findbtn" id="findBtn">Find routes</button>
+          <div class="route-hint" id="routeHint">Pick two points, or tap 📍 then click the map. Traffic-aware routes need a connected TomTom key.</div>
+        </div>
+        <div class="routes" id="routes">
+          <div class="empty">No routes yet.<br>Choose a start and destination, then tap <b>Find routes</b> to compare options by live traffic time.</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <h3 id="mTitle">Connect live traffic data</h3>
+    <p>Paste a TomTom API key for real Nairobi road speeds and traffic-aware routing. Get a free one at <a href="https://developer.tomtom.com" target="_blank" rel="noopener">developer.tomtom.com</a>.</p>
+    <label for="keyInput">TomTom API key</label>
+    <input id="keyInput" type="text" placeholder="e.g. aBcD1234..." autocomplete="off" spellcheck="false" />
+    <div class="err" id="keyErr"></div>
+    <div class="actions">
+      <button class="btn" id="useDemo">Stay on demo</button>
+      <button class="btn primary" id="goLive">Go live</button>
+    </div>
+    <div class="note">Your key stays in this browser tab only — never stored, and sent only directly to TomTom.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet-polylinedecorator/1.6.0/leaflet.polylineDecorator.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var CORRIDORS = [
+    { id:"mombasa", name:"Mombasa Road", code:"A109", free:75, sev:0.95, path:[[-1.3045,36.8245],[-1.3110,36.8360],[-1.3180,36.8460],[-1.3270,36.8760],[-1.3330,36.9100],[-1.3380,36.9450]] },
+    { id:"thika", name:"Thika Superhighway", code:"A2", free:88, sev:0.82, path:[[-1.2731,36.8116],[-1.2640,36.8350],[-1.2530,36.8430],[-1.2360,36.8640],[-1.2200,36.8960],[-1.1900,36.9220],[-1.1480,36.9600]] },
+    { id:"waiyaki", name:"Waiyaki Way", code:"A104", free:72, sev:0.94, path:[[-1.2660,36.8030],[-1.2640,36.7870],[-1.2620,36.7560],[-1.2580,36.7350],[-1.2510,36.7150]] },
+    { id:"uhuru", name:"Uhuru Highway", code:"A104", free:60, sev:0.9, path:[[-1.2731,36.8116],[-1.2790,36.8170],[-1.2920,36.8240],[-1.3045,36.8245]] },
+    { id:"jogoo", name:"Jogoo Road", code:"C59", free:55, sev:0.85, path:[[-1.2880,36.8290],[-1.2900,36.8380],[-1.2960,36.8560],[-1.2900,36.8720],[-1.2980,36.8880]] },
+    { id:"ngong", name:"Ngong Road", code:"C61", free:52, sev:0.8, path:[[-1.2920,36.8120],[-1.2980,36.7900],[-1.3030,36.7720],[-1.3010,36.7560],[-1.3050,36.7350]] },
+    { id:"langata", name:"Langata Road", code:"C58", free:58, sev:0.7, path:[[-1.3060,36.8230],[-1.3180,36.8030],[-1.3300,36.7780],[-1.3380,36.7500]] },
+    { id:"outer", name:"Outer Ring Road", code:"—", free:60, sev:0.78, path:[[-1.2210,36.8890],[-1.2450,36.8870],[-1.2700,36.8880],[-1.2960,36.8875]] },
+    { id:"limuru", name:"Limuru Road", code:"C62", free:55, sev:0.6, path:[[-1.2700,36.8120],[-1.2620,36.8200],[-1.2520,36.8230],[-1.2350,36.8130],[-1.2080,36.7920]] },
+    { id:"kiambu", name:"Kiambu Road", code:"—", free:62, sev:0.68, path:[[-1.2530,36.8350],[-1.2200,36.8330],[-1.1720,36.8330]] },
+    { id:"juja", name:"Juja Road", code:"C60", free:50, sev:0.7, path:[[-1.2680,36.8420],[-1.2620,36.8560],[-1.2530,36.8870],[-1.2480,36.9050]] },
+    { id:"mbagathi", name:"Mbagathi Way", code:"—", free:55, sev:0.55, path:[[-1.3060,36.8230],[-1.3150,36.8030],[-1.3010,36.7560]] },
+    { id:"parklands1", name:"1st Parklands Avenue", code:"Parklands", free:38, sev:0.72, path:[[-1.2648,36.8115],[-1.2635,36.8160],[-1.2625,36.8205],[-1.2618,36.8248]] },
+    { id:"parklands2", name:"2nd Parklands Avenue", code:"Parklands", free:38, sev:0.68, path:[[-1.2625,36.8128],[-1.2612,36.8171],[-1.2603,36.8212],[-1.2597,36.8252]] },
+    { id:"lungalunga", name:"Lunga Lunga Road", code:"Industrial", free:42, sev:0.8, path:[[-1.3090,36.8600],[-1.3082,36.8660],[-1.3076,36.8710],[-1.3072,36.8759]] },
+    { id:"enterprise", name:"Enterprise Road", code:"Industrial", free:45, sev:0.78, path:[[-1.3074,36.8431],[-1.3100,36.8500],[-1.3125,36.8570],[-1.3145,36.8617]] },
+    { id:"likoni", name:"Likoni Road", code:"Industrial", free:45, sev:0.75, path:[[-1.3000,36.8470],[-1.3035,36.8520],[-1.3058,36.8563],[-1.3090,36.8600]] }
+  ];
+
+  var LANDMARKS = [
+    {n:"Nairobi CBD", c:[-1.2864,36.8172]},
+    {n:"JKIA (airport)", c:[-1.3192,36.9278]},
+    {n:"Westlands", c:[-1.2649,36.8035]},
+    {n:"Karen", c:[-1.3190,36.7060]},
+    {n:"Kasarani", c:[-1.2200,36.8960]},
+    {n:"Ruiru", c:[-1.1480,36.9600]},
+    {n:"Donholm", c:[-1.2980,36.8870]},
+    {n:"Gigiri / UN", c:[-1.2330,36.8130]},
+    {n:"Kikuyu", c:[-1.2460,36.6630]},
+    {n:"Rongai", c:[-1.3970,36.7540]},
+    {n:"Embakasi", c:[-1.3200,36.8950]},
+    {n:"Kiambu town", c:[-1.1714,36.8356]},
+    {n:"Oshwal Centre, Parklands", c:[-1.2597937,36.805659]},
+    {n:"Parklands (1st/2nd Ave)", c:[-1.2625,36.8171]},
+    {n:"Industrial Area", c:[-1.3102,36.8739]}
+  ];
+
+  function hav(a,b){var R=6371,dLat=(b[0]-a[0])*Math.PI/180,dLng=(b[1]-a[1])*Math.PI/180;
+    var s=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return 2*R*Math.atan2(Math.sqrt(s),Math.sqrt(1-s));}
+  CORRIDORS.forEach(function(c){var len=0;for(var i=1;i<c.path.length;i++)len+=hav(c.path[i-1],c.path[i]);c.lenKm=len;c.sample=c.path[Math.floor(c.path.length/2)];});
+
+  function tier(r){if(r>=0.75)return{key:"clear",color:"#22C55E",label:"Clear"};if(r>=0.5)return{key:"moderate",color:"#F4B740",label:"Moderate"};if(r>=0.3)return{key:"heavy",color:"#F97316",label:"Heavy"};return{key:"severe",color:"#EF4444",label:"Severe"};}
+
+  var eatFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+  var eatHourFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hour12:false});
+  function nairobiHourFloat(){var p=eatHourFmt.formatToParts(new Date()),h=0,m=0;p.forEach(function(x){if(x.type==="hour")h=+x.value;if(x.type==="minute")m=+x.value;});return h+m/60;}
+  function tickClock(){document.getElementById("clock").firstChild.nodeValue=eatFmt.format(new Date());}
+  function timeFactor(h){var mo=0.85*Math.exp(-Math.pow(h-8,2)/(2*1.44)),ev=0.95*Math.exp(-Math.pow(h-18,2)/(2*2.1)),lu=0.25*Math.exp(-Math.pow(h-13,2)/(2*1.21)),base=(h>=6&&h<=21)?0.16:0.05;return Math.min(1,base+mo+ev+lu);}
+
+  var mode="demo",apiKey=null,liveCache={},selected=null,trafficLayer=null,showDir=true;
+
+  var map=L.map("map",{zoomControl:true}).setView([-1.286,36.83],12);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{maxZoom:19,subdomains:"abcd",attribution:"&copy; OpenStreetMap &copy; CARTO"}).addTo(map);
+
+  var hasDecorator = (typeof L.polylineDecorator==="function");
+  CORRIDORS.forEach(function(c){
+    c.line=L.polyline(c.path,{color:"#444",weight:6,opacity:.95,lineCap:"round",lineJoin:"round"}).addTo(map);
+    c.line.on("click",function(){select(c.id,true);});
+    c.popup=L.popup({closeButton:true});
+    if(hasDecorator){
+      c.arrows=L.polylineDecorator(c.line,{patterns:[{offset:30,repeat:80,
+        symbol:L.Symbol.arrowHead({pixelSize:7,polygon:false,pathOptions:{stroke:true,color:"#444",weight:2,opacity:.9}})}]}).addTo(map);
+    }
+  });
+
+  // landmark POI: Oshwal Centre
+  L.marker([-1.2597937,36.805659],{icon:L.divIcon({className:"",html:'<div class="poi">◆</div>',iconSize:[20,20],iconAnchor:[10,10]})})
+    .addTo(map).bindPopup('<div class="pop"><h4>Oshwal Centre</h4><div class="pr"><span>Ring Rd, Parklands</span></div></div>');
+
+  var dashState=0;
+  function animate(){dashState-=0.6;CORRIDORS.forEach(function(c){var el=c.line._path;if(!el)return;var sn=Math.max(.08,(c.cur||0)/(c.free||1));el.style.strokeDashoffset=(dashState*sn*4).toFixed(1);});requestAnimationFrame(animate);}
+
+  function computeSpeeds(){
+    var tf=timeFactor(nairobiHourFloat());
+    CORRIDORS.forEach(function(c){
+      if(mode==="live"&&liveCache[c.id]){c.cur=liveCache[c.id].currentSpeed;c.freeNow=liveCache[c.id].freeFlowSpeed||c.free;}
+      else{var j=1+(Math.random()-0.5)*0.14;c.cur=Math.max(5,c.free*(1-c.sev*tf*0.86)*j);c.freeNow=c.free;}
+      c.ratio=Math.min(1,c.cur/c.freeNow);
+      c.delay=Math.max(0,c.lenKm/c.cur*60 - c.lenKm/c.freeNow*60);
+    });
+  }
+  function styleMap(){
+    CORRIDORS.forEach(function(c){
+      var t=tier(c.ratio);c.tierKey=t.key;c.color=t.color;c.label=t.label;
+      c.line.setStyle({color:t.color,weight:selected===c.id?9:6});
+      var el=c.line._path;if(el){el.style.strokeDasharray="2 14";el.style.filter=(t.key==="severe")?"drop-shadow(0 0 5px rgba(239,68,68,.7))":"none";}
+      if(c.arrows){c.arrows.setPatterns([{offset:30,repeat:80,symbol:L.Symbol.arrowHead({pixelSize:7,polygon:false,pathOptions:{stroke:true,color:t.color,weight:2,opacity:.95}})}]);}
+      c.popup.setContent(popupHtml(c));if(c.popup.isOpen())c.popup.update();
+    });
+  }
+  function popupHtml(c){return '<div class="pop"><h4>'+c.name+'</h4>'+
+    '<div class="pr"><span>Status</span><b style="color:'+c.color+'">'+c.label+'</b></div>'+
+    '<div class="pr"><span>Current speed</span><b>'+Math.round(c.cur)+' km/h</b></div>'+
+    '<div class="pr"><span>Free-flow</span><b>'+Math.round(c.freeNow)+' km/h</b></div>'+
+    '<div class="pr"><span>Est. delay</span><b>+'+c.delay.toFixed(0)+' min</b></div></div>';}
+
+  function render(){
+    computeSpeeds();styleMap();
+    var sorted=CORRIDORS.slice().sort(function(a,b){return a.ratio-b.ratio;});
+    var heavy=CORRIDORS.filter(function(c){return c.ratio<0.5;}).length;
+    var avg=CORRIDORS.reduce(function(s,c){return s+c.cur;},0)/CORRIDORS.length;
+    var worst=CORRIDORS.reduce(function(m,c){return Math.max(m,c.delay);},0);
+    var idx=Math.round(CORRIDORS.reduce(function(s,c){return s+(1-c.ratio);},0)/CORRIDORS.length*100);
+    document.getElementById("indexVal").textContent=idx;
+    var st=idx<25?{t:"Free flowing",c:"#22C55E"}:idx<45?{t:"Building up",c:"#F4B740"}:idx<65?{t:"Congested",c:"#F97316"}:{t:"Gridlocked",c:"#EF4444"};
+    var se=document.getElementById("indexState");se.textContent=st.t;se.style.color=st.c;
+    var bar=document.getElementById("indexBar");bar.style.right=(100-idx)+"%";bar.style.background=st.c;
+    document.getElementById("statHeavy").textContent=heavy;
+    document.getElementById("statAvg").textContent=Math.round(avg);
+    document.getElementById("statDelay").textContent=worst.toFixed(0);
+    var wrap=document.getElementById("roads");wrap.innerHTML="";
+    sorted.forEach(function(c){
+      var row=document.createElement("div");row.className="road"+(selected===c.id?" active":"");
+      row.setAttribute("role","listitem");row.tabIndex=0;
+      row.innerHTML='<span class="tag" style="background:'+c.color+'"></span><div><div class="nm">'+c.name+'</div>'+
+        '<div class="sub"><span class="code">'+c.code+'</span> +'+c.delay.toFixed(0)+' min delay</div></div>'+
+        '<div class="rt"><div class="spd">'+Math.round(c.cur)+' <em>km/h</em></div><span class="chip" style="color:'+c.color+'">'+c.label+'</span></div>';
+      row.addEventListener("click",function(){select(c.id,true);});
+      row.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();select(c.id,true);}});
+      wrap.appendChild(row);
+    });
+  }
+  function select(id,fly){
+    selected=(selected===id)?null:id;
+    var c=CORRIDORS.filter(function(x){return x.id===id;})[0];
+    if(selected&&c&&fly){map.flyToBounds(c.line.getBounds(),{padding:[60,60],maxZoom:14,duration:.7});
+      c.popup.setLatLng(c.line.getCenter()).setContent(popupHtml(c)).openOn(map);}
+    styleMap();render();
+  }
+
+  /* ---- direction & overlay toggles ---- */
+  function applyDir(){CORRIDORS.forEach(function(c){if(!c.arrows)return;if(showDir){if(!map.hasLayer(c.arrows))c.arrows.addTo(map);}else if(map.hasLayer(c.arrows))map.removeLayer(c.arrows);});}
+  document.getElementById("dirBtn").addEventListener("click",function(){showDir=!showDir;this.classList.toggle("on",showDir);applyDir();});
+  document.getElementById("overlayBtn").addEventListener("click",function(){
+    if(mode!=="live"){flash(document.getElementById("routeHint"));openModal();return;}
+    if(trafficLayer){map.removeLayer(trafficLayer);trafficLayer=null;this.classList.remove("on");}
+    else{enableTrafficOverlay();this.classList.add("on");}
+  });
+  function enableTrafficOverlay(){if(trafficLayer)return;trafficLayer=L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key="+encodeURIComponent(apiKey),{maxZoom:19,opacity:.55}).addTo(map);}
+
+  /* ---- live flow ---- */
+  function fetchFlow(c){var url="https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json?key="+encodeURIComponent(apiKey)+"&point="+c.sample[0]+","+c.sample[1];
+    return fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();}).then(function(d){var f=d.flowSegmentData;if(f)liveCache[c.id]={currentSpeed:f.currentSpeed,freeFlowSpeed:f.freeFlowSpeed};});}
+  function refreshLive(){if(mode!=="live")return;Promise.all(CORRIDORS.map(function(c){return fetchFlow(c).catch(function(){});})).then(function(){render();});}
+
+  /* ================= ROUTE PLANNER ================= */
+  var A=null,B=null,armed=null,routeLayers=[],abMarkers=[],routes=[],activeRoute=0;
+  var selA=document.getElementById("selA"),selB=document.getElementById("selB");
+  function fillSelect(sel,def){sel.innerHTML="";LANDMARKS.forEach(function(l,i){var o=document.createElement("option");o.value=i;o.textContent=l.n;sel.appendChild(o);});var cu=document.createElement("option");cu.value="custom";cu.textContent="Custom (map pin)";cu.disabled=true;cu.hidden=true;sel.appendChild(cu);sel.value=def;}
+  fillSelect(selA,0);fillSelect(selB,1);
+  A=LANDMARKS[0].c.slice();B=LANDMARKS[1].c.slice();
+  selA.addEventListener("change",function(){if(this.value!=="custom"){A=LANDMARKS[+this.value].c.slice();drawAB();}});
+  selB.addEventListener("change",function(){if(this.value!=="custom"){B=LANDMARKS[+this.value].c.slice();drawAB();}});
+  document.getElementById("pickA").addEventListener("click",function(){arm("A",this);});
+  document.getElementById("pickB").addEventListener("click",function(){arm("B",this);});
+  document.getElementById("swapBtn").addEventListener("click",function(){var t=A;A=B;B=t;var ta=selA.value;selA.value=selB.value;selB.value=ta;drawAB();});
+  function arm(which,btn){armed=which;document.getElementById("pickA").classList.toggle("arm",which==="A");document.getElementById("pickB").classList.toggle("arm",which==="B");document.getElementById("routeHint").textContent="Click the map to set point "+which+".";}
+  map.on("click",function(e){
+    if(!armed)return;var pt=[e.latlng.lat,e.latlng.lng];
+    if(armed==="A"){A=pt;selA.value="custom";document.getElementById("pickA").classList.remove("arm");}
+    else{B=pt;selB.value="custom";document.getElementById("pickB").classList.remove("arm");}
+    armed=null;document.getElementById("routeHint").textContent="Point set. Tap Find routes when ready.";drawAB();
+  });
+  function abIcon(letter,color){return L.divIcon({className:"",html:'<div class="abmark" style="width:26px;height:26px;background:'+color+'">'+letter+'</div>',iconSize:[26,26],iconAnchor:[13,13]});}
+  function drawAB(){
+    abMarkers.forEach(function(m){map.removeLayer(m);});abMarkers=[];
+    if(A){abMarkers.push(L.marker(A,{icon:abIcon("A","#37C8C3")}).addTo(map));}
+    if(B){abMarkers.push(L.marker(B,{icon:abIcon("B","#F4B740")}).addTo(map));}
+  }
+  function clearRoutes(){routeLayers.forEach(function(l){map.removeLayer(l);});routeLayers=[];}
+
+  document.getElementById("findBtn").addEventListener("click",function(){
+    if(!A||!B){document.getElementById("routeHint").textContent="Set both a start and a destination first.";return;}
+    if(mode!=="live"){document.getElementById("routeHint").textContent="Traffic-aware routing needs a connected TomTom key.";openModal();return;}
+    var btn=this;btn.disabled=true;btn.textContent="Finding routes…";
+    var alts=document.getElementById("selCount").value, rtype=document.getElementById("selType").value;
+    var url="https://api.tomtom.com/routing/1/calculateRoute/"+A[0]+","+A[1]+":"+B[0]+","+B[1]+
+      "/json?key="+encodeURIComponent(apiKey)+"&traffic=true&maxAlternatives="+alts+
+      "&computeTravelTimeFor=all&routeType="+rtype+"&travelMode=car&sectionType=traffic&instructionsType=text&language=en-GB";
+    fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();}).then(function(d){
+      btn.disabled=false;btn.textContent="Find routes";
+      routes=(d.routes||[]).map(function(rt){
+        var pts=[];(rt.legs||[]).forEach(function(lg){(lg.points||[]).forEach(function(p){pts.push([p.latitude,p.longitude]);});});
+        var jams=(rt.sections||[]).filter(function(s){return s.sectionType==="TRAFFIC";});
+        var steps=((rt.guidance||{}).instructions||[]).map(function(ins){
+          return{msg:ins.message||ins.street||"Continue",off:ins.routeOffsetInMeters||0};
+        }).filter(function(s){return s.msg;});
+        return{pts:pts,sec:rt.summary.travelTimeInSeconds,m:rt.summary.lengthInMeters,
+          delay:rt.summary.trafficDelayInSeconds||0,free:rt.summary.noTrafficTravelTimeInSeconds||rt.summary.travelTimeInSeconds,
+          jams:jams,steps:steps,showSteps:false};
+      }).sort(function(a,b){return a.sec-b.sec;});
+      activeRoute=0;renderRoutes();
+    }).catch(function(){btn.disabled=false;btn.textContent="Find routes";document.getElementById("routeHint").textContent="Couldn't fetch routes — check the key has Routing API access.";});
+  });
+
+  function jamColor(mag){return mag>=4?"#B91C1C":mag>=3?"#EF4444":mag>=2?"#F97316":"#F4B740";}
+  function jamWord(mag){return mag>=4?"closure":mag>=3?"severe jam":mag>=2?"heavy":"slow";}
+
+  function renderRoutes(){
+    clearRoutes();
+    var wrap=document.getElementById("routes");
+    if(!routes.length){wrap.innerHTML='<div class="empty">No route found between those points.</div>';return;}
+    // alternatives first (muted), active on top
+    routes.forEach(function(rt,i){
+      if(i===activeRoute)return;
+      routeLayers.push(L.polyline(rt.pts,{color:"#3a5557",weight:6,opacity:.6}).addTo(map).on("click",function(){activeRoute=i;renderRoutes();}));
+    });
+    var act=routes[activeRoute];
+    var base=L.polyline(act.pts,{color:"#37C8C3",weight:7,opacity:.95}).addTo(map);
+    routeLayers.push(base);
+    // overlay live traffic-flow segments on the active route
+    act.jams.forEach(function(s){
+      var seg=act.pts.slice(s.startPointIndex,(s.endPointIndex||s.startPointIndex)+1);
+      if(seg.length>1)routeLayers.push(L.polyline(seg,{color:jamColor(s.magnitudeOfDelay),weight:8,opacity:.95}).addTo(map));
+    });
+    if(showDir&&hasDecorator){routeLayers.push(L.polylineDecorator(base,{patterns:[{offset:40,repeat:120,symbol:L.Symbol.arrowHead({pixelSize:9,polygon:false,pathOptions:{stroke:true,color:"#06201f",weight:2}})}]}).addTo(map));}
+    drawAB();
+    var all=routes.map(function(r){return r.pts;}).reduce(function(a,b){return a.concat(b);},[]);
+    if(all.length)map.flyToBounds(L.latLngBounds(all),{padding:[60,60],duration:.6});
+
+    var fast=routes[0].sec;
+    wrap.innerHTML="";
+    routes.forEach(function(rt,i){
+      var min=Math.round(rt.sec/60),km=(rt.m/1000).toFixed(1),dmin=Math.round(rt.delay/60);
+      var label=i===0?"Fastest":"Alternative "+i;
+      var diff=i===0?"":" · +"+Math.round((rt.sec-fast)/60)+" min";
+      var jamN=rt.jams.length;
+      var card=document.createElement("div");card.className="rcard"+(i===activeRoute?" active":"");card.tabIndex=0;
+      var html='<div class="top"><span class="badge"><span class="sw" style="background:'+(i===activeRoute?"#37C8C3":"#3a5557")+'"></span>'+label+diff+'</span>'+
+        '<span class="eta">'+min+' <em>min</em></span></div>'+
+        '<div class="meta"><span><b>'+km+'</b> km</span>'+
+        '<span class="delay'+(dmin>0?" up":"")+'">'+(dmin>0?("+"+dmin+" min traffic"):"clear")+'</span>'+
+        (jamN?'<span class="delay up">'+jamN+' jam'+(jamN>1?"s":"")+'</span>':'')+'</div>';
+      // active route extras: jam chips + turn-by-turn
+      if(i===activeRoute){
+        if(jamN){
+          html+='<div class="jamrow">';
+          rt.jams.slice(0,4).forEach(function(s){
+            html+='<span class="jamchip" style="border-color:'+jamColor(s.magnitudeOfDelay)+';color:'+jamColor(s.magnitudeOfDelay)+'">'+jamWord(s.magnitudeOfDelay)+(s.effectiveSpeedInKmh?(' · '+Math.round(s.effectiveSpeedInKmh)+' km/h'):'')+'</span>';
+          });
+          html+='</div>';
+        }
+        if(rt.steps.length){
+          html+='<button class="stepstoggle" data-i="'+i+'">'+(rt.showSteps?"Hide":"Show")+' turn-by-turn ('+rt.steps.length+')</button>';
+          if(rt.showSteps){
+            html+='<ol class="steps">';
+            rt.steps.forEach(function(st){html+='<li><span class="km">'+(st.off/1000).toFixed(1)+'</span>'+escapeHtml(st.msg)+'</li>';});
+            html+='</ol>';
+          }
+        }
+      }
+      card.innerHTML=html;
+      card.addEventListener("click",function(e){if(e.target.classList.contains("stepstoggle"))return;activeRoute=i;renderRoutes();});
+      card.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();activeRoute=i;renderRoutes();}});
+      wrap.appendChild(card);
+    });
+    // wire step toggles
+    wrap.querySelectorAll(".stepstoggle").forEach(function(b){b.addEventListener("click",function(e){e.stopPropagation();var i=+this.dataset.i;routes[i].showSteps=!routes[i].showSteps;renderRoutes();});});
+  }
+  function escapeHtml(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+
+  /* ---- tabs ---- */
+  document.querySelectorAll(".tab").forEach(function(t){t.addEventListener("click",function(){
+    document.querySelectorAll(".tab").forEach(function(x){x.classList.remove("active");});
+    document.querySelectorAll(".view").forEach(function(x){x.classList.remove("active");});
+    t.classList.add("active");document.getElementById("view-"+t.dataset.view).classList.add("active");
+    if(t.dataset.view==="route"){drawAB();}else{clearRoutes();abMarkers.forEach(function(m){map.removeLayer(m);});abMarkers=[];}
+    setTimeout(function(){map.invalidateSize();},50);
+  });});
+
+  /* ---- connect modal ---- */
+  var overlay=document.getElementById("overlay"),keyInput=document.getElementById("keyInput"),keyErr=document.getElementById("keyErr"),goLive=document.getElementById("goLive");
+  function openModal(){overlay.classList.add("show");keyErr.textContent="";setTimeout(function(){keyInput.focus();},50);}
+  function closeModal(){overlay.classList.remove("show");}
+  function flash(el){el.style.color="var(--accent)";setTimeout(function(){el.style.color="";},900);}
+  document.getElementById("sourceBtn").addEventListener("click",function(){
+    if(mode==="live"){mode="demo";apiKey=null;liveCache={};if(trafficLayer){map.removeLayer(trafficLayer);trafficLayer=null;document.getElementById("overlayBtn").classList.remove("on");}setSourceUI();render();}
+    else openModal();
+  });
+  document.getElementById("bannerConnect").addEventListener("click",openModal);
+  document.getElementById("useDemo").addEventListener("click",closeModal);
+  overlay.addEventListener("click",function(e){if(e.target===overlay)closeModal();});
+  document.addEventListener("keydown",function(e){if(e.key==="Escape")closeModal();});
+  goLive.addEventListener("click",function(){
+    var k=keyInput.value.trim();if(!k){keyErr.textContent="Enter your TomTom API key to continue.";return;}
+    keyErr.textContent="Verifying key…";goLive.disabled=true;apiKey=k;
+    fetchFlow(CORRIDORS[0]).then(function(){mode="live";goLive.disabled=false;setSourceUI();closeModal();var b=document.getElementById("banner");if(b)b.style.display="none";refreshLive();})
+      .catch(function(){apiKey=null;goLive.disabled=false;keyErr.textContent="That key didn't work. Check it's valid and has Traffic API access.";});
+  });
+  function setSourceUI(){var btn=document.getElementById("sourceBtn"),lbl=document.getElementById("sourceLabel");if(mode==="live"){btn.classList.add("live");lbl.textContent="Live · TomTom";}else{btn.classList.remove("live");lbl.textContent="Demo data";}}
+
+  /* ---- boot ---- */
+  setSourceUI();tickClock();setInterval(tickClock,1000);render();applyDir();
+  setInterval(function(){if(mode==="demo")render();},4000);
+  setInterval(refreshLive,60000);
+  if(!reduceMotion)requestAnimationFrame(animate);else CORRIDORS.forEach(function(c){if(c.line._path)c.line._path.style.strokeDasharray="none";});
+  setTimeout(function(){map.invalidateSize();},200);
+})();
+</script>
+</body>
+</html>
